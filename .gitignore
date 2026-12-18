@@ -1,0 +1,15 @@
+node_modules/
+*.log
+*.zip
+!zbn-campus-service.zip
+!掌上校园-网页发布包.zip
+.qa/
+.android-tools/
+.wrangler/
+.screenshots/
+.trae-html-share-packages/
+.cloudflare-pages.env
+android/local.properties
+android/.gradle/
+android/**/build/
+.data/
