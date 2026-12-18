@@ -32,6 +32,7 @@ const router = createRouter({
     { path: '/schedule/new', component: Schedule, props: { mode: 'new' }, meta: { title: '添加课程' } },
     { path: '/schedule/:id/edit', component: Schedule, props: { mode: 'edit' }, meta: { title: '编辑课程' } },
     { path: '/me', component: Profile, props: { mode: 'profile' }, meta: { title: '个人中心' } },
+    { path: '/wallet', component: () => import('./features/Wallet.vue'), meta: { title: '我的钱包' } },
     { path: '/login', name: 'login', component: AuthPage, props: { mode: 'login' }, meta: { title: '登录', authPage: true } },
     { path: '/register', name: 'register', component: AuthPage, props: { mode: 'register' }, meta: { title: '注册', authPage: true } },
     { path: '/account', redirect: { name: 'login' } },

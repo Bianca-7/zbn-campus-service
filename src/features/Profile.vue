@@ -6,9 +6,11 @@ import { clearLocalData, formatDate } from '../state/storage.js'
 import { clearPhotos } from '../state/lostPhotos.js'
 import { downloadLocalBackup, restoreLocalBackup } from '../state/backup.js'
 import { clearSystemReminders } from '../state/schedule.js'
+import { balanceOf } from '../state/wallet.js'
 
 defineProps({ mode: String })
 const mine = computed(() => alerts.value.filter(item => item.to === currentUser.value.id))
+const balance = computed(() => balanceOf(currentUser.value.id))
 const name = ref('')
 const college = ref('')
 const error = ref('')
@@ -17,10 +19,10 @@ const backupBusy = ref(false)
 const backupError = ref('')
 watch(currentUser, (user) => { name.value = user.name; college.value = user.college ?? ''; error.value = '' }, { immediate: true })
 
-function saveProfile() {
+async function saveProfile() {
   error.value = ''
   try {
-    updateProfile({ name: name.value, college: college.value })
+    await updateProfile({ name: name.value, college: college.value })
     notify('资料已保存')
   } catch (exception) {
     error.value = exception.message
@@ -90,6 +92,11 @@ async function resetAll() {
       </div>
     </div>
     <div class="panel form-panel">
+      <div class="row-between"><h2>我的钱包</h2><strong class="wallet-total">¥{{ balance.toFixed(2) }}</strong></div>
+      <p class="muted">跑腿酬谢从余额托管，确认送达后转给接单人，也可以在钱包中提现。</p>
+      <div class="actions"><RouterLink class="btn btn-secondary" to="/wallet">查看钱包与提现</RouterLink></div>
+    </div>
+    <div class="panel form-panel">
       <h2>本机数据</h2>
       <p class="muted">账号、课程、跑腿、失物、问答和图片都保存在此设备。备份文件包含账户与图片，请妥善保管。</p>
       <div class="actions">
@@ -121,4 +128,5 @@ async function resetAll() {
 
 <style scoped>
 .form-panel + .form-panel { margin-top: 14px; }
+.wallet-total { font-size: 22px; color: #1f4b39; font-variant-numeric: tabular-nums; }
 </style>

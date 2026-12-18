@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight, Check, ChevronLeft, Clock, MapPin, MessageCircle, Star } from 'lucide-vue-next'
-import { abandonOrder, acceptAnswer, acceptOrder, cancelOrder, canEditRecord, claimStatus, confirmOrder, decideClaim, deleteRecord, deliverOrder, isOrderParty, lostStatus, orderStatus, replyTo, requestClaim, reviewOrder, sections, sendOrderMessage, withdrawClaim } from '../state/community.js'
+import { abandonOrder, acceptAnswer, acceptOrder, cancelOrder, canEditRecord, claimStatus, confirmOrder, decideClaim, deleteRecord, deliverOrder, escrowStatus, isOrderParty, lostStatus, orderStatus, replyTo, requestClaim, reviewOrder, sections, sendOrderMessage, withdrawClaim } from '../state/community.js'
 import { currentUser, notify, userName } from '../state/session.js'
 import { formatDate } from '../state/storage.js'
 import { lostPhotos, photoUrl } from '../state/lostPhotos.js'
@@ -29,11 +29,16 @@ const visibleClaims = computed(() => {
 const answers = computed(() => [...(props.record?.answers ?? [])].sort((a,b) => Number(b.id === props.record.best) - Number(a.id === props.record.best)))
 watch(currentUser, () => { submittedText.value = ''; chatText.value = ''; reviewText.value = ''; stars.value = 5; error.value = ''; confirmDelete.value = false })
 
-function act(action, message) {
+async function act(action, message) {
   error.value = ''
-  if (!action()) { error.value = '请检查填写内容或当前身份，再试一次。'; return false }
-  notify(message)
-  return true
+  try {
+    if (!await action()) { error.value = '操作未能保存，请刷新后检查填写内容、身份和记录状态。'; return false }
+    notify(message)
+    return true
+  } catch {
+    error.value = '操作未能完成，请稍后重试。'
+    return false
+  }
 }
 
 function cancel() {
@@ -50,9 +55,25 @@ function withdraw() {
 
 async function remove() {
   confirmDelete.value = false
-  if (!deleteRecord(props.section, props.record)) { error.value = '当前身份无法删除此记录。'; return }
+  if (!await deleteRecord(props.section, props.record)) { error.value = '当前身份无法删除此记录，或删除未能保存。'; return }
   notify('记录已删除')
   await router.replace(`/${props.section}`)
+}
+
+async function submitChat() {
+  if (await act(() => sendOrderMessage(props.record, chatText.value), '消息已发送')) chatText.value = ''
+}
+
+async function submitReview() {
+  if (await act(() => reviewOrder(props.record, stars.value, reviewText.value), '评价已提交')) reviewText.value = ''
+}
+
+async function submitClaim() {
+  if (await act(() => requestClaim(props.record, submittedText.value), '已发送认领请求')) submittedText.value = ''
+}
+
+async function submitAnswer() {
+  if (await act(() => replyTo(props.record, submittedText.value), '回答已发布')) submittedText.value = ''
 }
 </script>
 
@@ -78,6 +99,10 @@ async function remove() {
         <div v-if="section === 'errands'" class="location-info">
           <span><MapPin :size="16" /><span><small>取件</small><strong>{{ record.pickup }}</strong></span></span><ArrowRight :size="17" /><span><MapPin :size="16" /><span><small>送达</small><strong>{{ record.dropoff }}</strong></span></span>
         </div>
+        <p v-if="section === 'errands'" class="muted escrow-line">
+          <template v-if="record.escrow">酬谢 ¥{{ record.escrow.amount.toFixed(2) }} · {{ escrowStatus[record.escrow.status] }}</template>
+          <template v-else-if="record.reward > 0">该订单创建于钱包功能上线前，未托管酬谢金额，完成时不会自动转账。</template>
+        </p>
         <template v-if="section === 'lost'">
           <div class="actions muted"><span><MapPin :size="16" /> {{ record.place }}</span><span><Clock :size="16" /> {{ formatDate(record.eventAt, true) }}</span></div>
           <div v-if="photos.item || photos.location" class="detail-photos" :class="{ 'has-both': photos.item && photos.location }">
@@ -119,14 +144,14 @@ async function remove() {
           <div v-for="message in record.chat" :key="message.id" class="chat-message">
             <small class="muted">{{ userName(message.author) }} · {{ formatDate(message.at, true) }}</small><p class="body-text">{{ message.text }}</p>
           </div>
-          <form class="stack" @submit.prevent="act(() => sendOrderMessage(record, chatText), '消息已发送') && (chatText = '')">
+          <form class="stack" @submit.prevent="submitChat">
             <label class="field"><span class="field-label">消息内容</span><input v-model="chatText" class="input" maxlength="240" required></label><div><button type="submit" class="btn btn-secondary">发送消息</button></div>
           </form>
         </section>
         <section v-if="record.status === 'completed'" class="panel detail">
           <h2><Star :size="18" /> 订单互评</h2>
           <div v-for="[id, review] in Object.entries(record.reviews)" :key="id" class="chat-message"><strong>{{ userName(id) }} · {{ review.score }}/5 星</strong><p class="body-text">{{ review.text || '未填写评语' }}</p></div>
-          <form v-if="!record.reviews[currentUser.id]" class="stack" @submit.prevent="act(() => reviewOrder(record, stars, reviewText), '评价已提交')">
+          <form v-if="!record.reviews[currentUser.id]" class="stack" @submit.prevent="submitReview">
             <label class="field"><span class="field-label">评分</span><select v-model="stars" class="input"><option v-for="score in [5,4,3,2,1]" :key="score" :value="score">{{ score }} 星</option></select></label>
             <label class="field"><span class="field-label">评语（可选）</span><textarea v-model="reviewText" class="input" maxlength="200" /></label>
             <div><button type="submit" class="btn btn-primary">提交评价</button></div>
@@ -137,7 +162,7 @@ async function remove() {
       <section v-if="section === 'lost'" class="panel detail">
         <h2>认领进度</h2>
         <p class="muted">{{ lostStatus[record.status] }} · {{ record.claims.filter(item => item.status === 'pending').length }} 位申请人待确认</p>
-        <form v-if="record.status !== 'completed' && !author && !ownPendingClaim" class="stack" @submit.prevent="act(() => requestClaim(record, submittedText), '已发送认领请求') && (submittedText = '')">
+        <form v-if="record.status !== 'completed' && !author && !ownPendingClaim" class="stack" @submit.prevent="submitClaim">
           <label class="field"><span class="field-label">交接说明</span><textarea v-model="submittedText" class="input" maxlength="400" placeholder="说明物品特征或交接细节" required /></label>
           <div><button type="submit" class="btn btn-primary">{{ visibleClaims.length ? '重新申请认领' : '申请认领' }}</button></div>
         </form>
@@ -166,7 +191,7 @@ async function remove() {
           </div>
           <p class="body-text">{{ answer.text }}</p><small class="muted">{{ formatDate(answer.at, true) }}</small>
         </article>
-        <form class="stack" @submit.prevent="act(() => replyTo(record, submittedText), '回答已发布') && (submittedText = '')">
+        <form class="stack" @submit.prevent="submitAnswer">
           <label class="field"><span class="field-label">我的回答</span><textarea v-model="submittedText" class="input" maxlength="1200" required /></label>
           <div><button type="submit" class="btn btn-primary">发布回答</button></div>
         </form>
@@ -181,6 +206,7 @@ async function remove() {
 .location-info > span { display: flex; align-items: center; gap: 7px; min-width: 0; overflow-wrap: anywhere; }
 .location-info small { display: block; color: var(--muted); }
 .reward { color: #9b521a; font-size: 22px; }
+.escrow-line { font-size: 13px; }
 .detail-photos { display: grid; gap: 12px; }
 .detail-photos.has-both { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .detail-photos figure { margin: 0; min-width: 0; }

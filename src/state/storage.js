@@ -2,6 +2,8 @@ import { ref, watch } from 'vue'
 
 export const storageError = ref('')
 export const STORAGE_PREFIX = 'zbn-campus-v1:'
+// 记录、钱包等本机数据共用同一把跨标签写锁，避免多标签同时改写。
+export const WRITE_LOCK = 'zbn-campus-records-write'
 const stores = new Map()
 let writeFailedStore = ''
 

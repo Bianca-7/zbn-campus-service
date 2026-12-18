@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onErrorCaptured, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRightLeft, Bell, CalendarDays, ChevronDown, ChevronRight, CircleHelp, House, Megaphone, PackageSearch, Search, Sprout, Truck, UserRound, X } from 'lucide-vue-next'
+import { ArrowRightLeft, Bell, CalendarDays, ChevronDown, ChevronRight, CircleHelp, House, Megaphone, PackageSearch, Search, Sprout, Truck, UserRound, Wallet, X } from 'lucide-vue-next'
 import { accountUsers, alerts, currentUser, isSignedIn, logoutAccount, switchUser, toast, users } from './state/session.js'
 import { storageError } from './state/storage.js'
 import { checkReminders, clearSystemReminders } from './state/schedule.js'
@@ -76,6 +76,7 @@ onUnmounted(() => {
         <component :is="item.icon" :size="19" /><span>{{ item.label }}</span><ChevronRight v-if="active(item.to)" :size="15" class="nav-arrow" />
       </RouterLink>
       <div class="nav-caption personal-caption">个人服务</div>
+      <RouterLink to="/wallet" class="nav-item" :class="{ 'is-active': active('/wallet') }"><Wallet :size="19" /> 我的钱包</RouterLink>
       <RouterLink to="/me" class="nav-item" :class="{ 'is-active': active('/me') }"><UserRound :size="19" /> 个人中心</RouterLink>
     </nav>
   </aside>

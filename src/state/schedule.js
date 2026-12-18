@@ -1,8 +1,8 @@
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { addAlert, currentUser, notify } from './session.js'
 import { nativeDevice } from './device.js'
-import { newId, localDate, normalizeList, textValue, useStoredState } from './storage.js'
+import { newId, localDate, normalizeList, STORAGE_PREFIX, textValue, useStoredState } from './storage.js'
 
 export const weekdays = ['周一','周二','周三','周四','周五','周六','周日']
 export const slots = [
@@ -223,7 +223,7 @@ export function checkReminders() {
   for (const course of weekCourses(week)) {
     const start = courseMoment(course, week)
     const distance = start - now
-    const key = `${course.id}:${start}`
+    const key = `${course.user}:${course.id}:${start}`
     if (!course.reminder || distance > 600000 || now >= courseMoment(course, week, true) || sent.value.includes(key)) continue
     sent.value = [...sent.value.slice(-199), key]
     const message = distance <= 0 ? `${course.name}已开始 · ${course.place}` : `${course.name}即将开始 · ${course.place}`

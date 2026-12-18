@@ -1,5 +1,5 @@
-import { computed, ref } from 'vue'
-import { newId, normalizeList, textValue, timestampValue, useStoredState } from './storage.js'
+import { computed, nextTick, ref } from 'vue'
+import { newId, normalizeList, STORAGE_PREFIX, textValue, timestampValue, useStoredState } from './storage.js'
 
 export const users = [
   { id: 'lin', name: '林同学', initial: '林', color: '#dceee0' },
@@ -108,10 +108,31 @@ function cleanProfile(name, college) {
   return { name: displayName, college: faculty }
 }
 
-export function updateProfile({ name, college }) {
+function storedValue(key) {
+  try {
+    const raw = localStorage.getItem(`${STORAGE_PREFIX}${key}`)
+    return raw === null ? undefined : JSON.parse(raw)
+  } catch {
+    return undefined
+  }
+}
+
+async function confirmSession(id) {
+  await nextTick()
+  if (storedValue('identity') !== id || storedValue('session-active') !== true) {
+    throw new Error('登录状态未能保存，请检查浏览器存储权限或空间。')
+  }
+}
+
+export async function updateProfile({ name, college }) {
   const account = registeredAccounts.value.find(item => item.id === activeId.value)
   if (!account) throw new Error('请先登录本机账户。')
   Object.assign(account, cleanProfile(name, college))
+  await nextTick()
+  const saved = storedValue('accounts')?.find?.(item => item.id === activeId.value)
+  if (!saved || saved.name !== account.name || saved.college !== account.college) {
+    throw new Error('资料未能保存，请检查浏览器存储权限或空间。')
+  }
 }
 
 const bytesToHex = bytes => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('')
@@ -136,6 +157,11 @@ export async function registerAccount({ account, name, college, password }) {
   registeredAccounts.value.push({ id, account: normalized, ...profile, salt: btoa(String.fromCharCode(...salt)), passwordHash, iterations: PASSWORD_ITERATIONS })
   activeId.value = id
   sessionActive.value = true
+  await confirmSession(id)
+  const saved = storedValue('accounts')
+  if (!Array.isArray(saved) || !saved.some(item => item.id === id && item.account === normalized && item.passwordHash === passwordHash)) {
+    throw new Error('账户未能保存，请检查浏览器存储权限或空间。')
+  }
 }
 
 export async function loginAccount({ account, password }) {
@@ -156,6 +182,7 @@ export async function loginAccount({ account, password }) {
   if (diff !== 0) throw new Error('校园账号或密码不正确。')
   activeId.value = match.id
   sessionActive.value = true
+  await confirmSession(match.id)
   return match.id
 }
 

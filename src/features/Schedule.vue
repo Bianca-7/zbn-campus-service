@@ -1,11 +1,11 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Bell, CalendarDays, ChevronLeft, ChevronRight, MapPin, Plus, Trash2 } from 'lucide-vue-next'
 import { academicWeek, checkReminders, courses, currentCourse, enableSystemReminders, myCourses, refreshSystemReminderStatus, slots, systemReminderStatus, term, weekCourses, weekDate, weekdays } from '../state/schedule.js'
 import { nativeDevice } from '../state/device.js'
 import { currentUser, notify } from '../state/session.js'
-import { formatDate, newId } from '../state/storage.js'
+import { formatDate, newId, STORAGE_PREFIX } from '../state/storage.js'
 
 const props = defineProps({ mode: String })
 const route = useRoute()
@@ -38,10 +38,21 @@ watch([editing, currentUser], ([course]) => {
   confirmDelete.value = false
 }, { immediate: true })
 
-function changeTerm() {
+function storedValue(key) {
+  try {
+    const raw = localStorage.getItem(`${STORAGE_PREFIX}${key}`)
+    return raw === null ? undefined : JSON.parse(raw)
+  } catch {
+    return undefined
+  }
+}
+
+async function changeTerm() {
   const date = new Date(`${startDraft.value}T12:00:00`)
   if (!Number.isFinite(date.getTime()) || date.getDay() !== 1) { error.value = '请选择一个周一作为开学日期。'; return }
   term.value.start = startDraft.value
+  await nextTick()
+  if (storedValue('term')?.start !== startDraft.value) { error.value = '学期设置未能保存，请检查浏览器存储权限或空间。'; return }
   week.value = Math.min(weekLimit, Math.max(1, academicWeek.value))
   settings.value = false
   error.value = ''
@@ -49,23 +60,34 @@ function changeTerm() {
   notify('已更新学期起始日期')
 }
 
-function save() {
+async function save() {
   if (props.mode === 'edit' && !editing.value) return
   if (!draft.name.trim() || !draft.place.trim()) { error.value = '请填写课程名称和地点。'; return }
   if (draft.to < draft.from) { error.value = '结束周不能早于开始周。'; return }
   const conflict = myCourses.value.some(course => course.id !== editing.value?.id && course.day === draft.day && course.slot === draft.slot && course.from <= draft.to && draft.from <= course.to)
   if (conflict) { error.value = '所选周次内已有同一时段的课程。'; return }
   const values = { ...draft, name: draft.name.trim(), place: draft.place.trim(), teacher: draft.teacher.trim() }
+  const id = editing.value?.id ?? newId()
+  const expected = editing.value ? values : { ...values, id, user: currentUser.value.id }
   if (editing.value) Object.assign(editing.value, values)
-  else courses.value.push({ ...values, id: newId(), user: currentUser.value.id })
+  else courses.value.push(expected)
+  await nextTick()
+  const saved = storedValue('courses')?.find?.(course => course.id === id)
+  if (!saved || !Object.entries(expected).every(([key, value]) => JSON.stringify(saved[key]) === JSON.stringify(value))) {
+    error.value = '课程未能保存，请检查浏览器存储权限或空间。'
+    return
+  }
   notify('课程已保存')
   checkReminders()
   router.push('/schedule')
 }
 
-function remove() {
+async function remove() {
   if (!editing.value) return
-  courses.value = courses.value.filter(course => course.id !== editing.value.id)
+  const id = editing.value.id
+  courses.value = courses.value.filter(course => course.id !== id)
+  await nextTick()
+  if (storedValue('courses')?.some?.(course => course.id === id)) { error.value = '课程删除未能保存，请检查浏览器存储权限或空间。'; return }
   checkReminders()
   notify('课程已删除')
   router.push('/schedule')

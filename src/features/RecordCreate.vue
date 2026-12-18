@@ -2,10 +2,11 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Camera, ChevronLeft, Crosshair, ImagePlus, X } from 'lucide-vue-next'
-import { canEditRecord, createRecord, records, sections, updateRecord } from '../state/community.js'
+import { canEditRecord, createErrand, createRecord, records, sections, updateErrand, updateRecord } from '../state/community.js'
 import { capture, locate, nativeDevice, uploadImage } from '../state/device.js'
 import { deletePhoto, photoUrl, savePhoto } from '../state/lostPhotos.js'
 import { currentUser, notify } from '../state/session.js'
+import { balanceOf } from '../state/wallet.js'
 
 const props = defineProps({ section: String, record: Object })
 const router = useRouter()
@@ -25,6 +26,7 @@ const pendingLocation = ref('')
 const loadingPhoto = ref('')
 const error = ref('')
 const deviceError = ref('')
+const balance = computed(() => balanceOf(currentUser.value.id))
 watch(currentUser, () => { error.value = '' })
 watch(() => props.record, record => {
   if (!record) return
@@ -104,9 +106,10 @@ async function submit() {
   if (props.section === 'errands') {
     const pickup = draft.pickup.trim()
     const dropoff = draft.dropoff.trim()
-    if (!pickup || !dropoff || !Number.isFinite(draft.reward) || draft.reward < 0 || draft.reward > 1000) { error.value = '请填写取送地点与有效酬谢金额。'; return }
-    fields = { pickup, dropoff, reward: draft.reward }
-    if (!isEditing.value) Object.assign(fields, { status: 'open', runner: '', chat: [], reviews: {} })
+    const reward = Math.round(Number(draft.reward) * 100) / 100
+    if (!pickup || !dropoff || !Number.isFinite(reward) || reward < 0 || reward > 1000) { error.value = '请填写取送地点与有效酬谢金额。'; return }
+    if (!isEditing.value && reward > balance.value) { error.value = `钱包余额不足，当前余额 ${balance.value.toFixed(2)} 元，请先到我的钱包充值。`; return }
+    fields = { pickup, dropoff, reward }
   } else if (props.section === 'lost') {
     const eventAt = new Date(draft.eventAt)
     const place = draft.place.trim()
@@ -119,18 +122,32 @@ async function submit() {
   if (isEditing.value && !canEdit.value) { error.value = '当前身份或记录状态不可编辑。'; return }
   const expected = { title, category: draft.category, description, ...fields }
   let id
-  if (isEditing.value) {
+  if (props.section === 'errands') {
+    try {
+      if (isEditing.value) {
+        await updateErrand(props.record.id, title, draft.category, description, fields)
+        id = props.record.id
+      } else {
+        id = await createErrand(title, draft.category, description, fields)
+      }
+    } catch (exception) {
+      error.value = exception.message || '发布未能保存，请稍后重试。'
+      return
+    }
+  } else if (isEditing.value) {
     id = props.record.id
-    if (!updateRecord(props.section, id, title, draft.category, description, fields)) { error.value = '当前身份或记录状态不可编辑。'; return }
+    if (!await updateRecord(props.section, id, title, draft.category, description, fields)) { error.value = '当前身份或记录状态不可编辑。'; return }
   } else {
     id = createRecord(props.section, title, draft.category, description, fields)
   }
   await nextTick()
-  const saved = records[props.section].value.find(item => item.id === id)
-  const persisted = saved && Object.entries(expected).every(([key, value]) => JSON.stringify(saved[key]) === JSON.stringify(value))
-  if (!persisted) {
-    error.value = `本机存储空间不足，${isEditing.value ? '修改' : '发布'}未保存。请删除旧记录或清空本机数据后重试。`
-    return
+  if (props.section !== 'errands') {
+    const saved = records[props.section].value.find(item => item.id === id)
+    const persisted = saved && Object.entries(expected).every(([key, value]) => JSON.stringify(saved[key]) === JSON.stringify(value))
+    if (!persisted) {
+      error.value = `本机存储空间不足，${isEditing.value ? '修改' : '发布'}未保存。请删除旧记录或清空本机数据后重试。`
+      return
+    }
   }
   if (isEditing.value && props.section === 'lost') {
     for (const field of ['itemImage', 'locationImage']) {
@@ -150,7 +167,7 @@ async function submit() {
       <label class="field"><span class="field-label">标题</span><input v-model="draft.title" class="input" required maxlength="65"></label>
       <div class="form-grid">
         <label class="field"><span class="field-label">{{ section === 'questions' ? '话题' : '分类' }}</span><select v-model="draft.category" class="input"><option v-for="category in info.categories" :key="category">{{ category }}</option></select></label>
-        <label v-if="section === 'errands'" class="field"><span class="field-label">酬谢金额（元）</span><input v-model.number="draft.reward" class="input" type="number" min="0" max="1000" step="0.01" required><small>仅作为任务说明，应用内没有付款流程。</small></label>
+        <label v-if="section === 'errands'" class="field"><span class="field-label">酬谢金额（元）</span><input v-model.number="draft.reward" class="input" type="number" min="0" max="1000" step="0.01" required><small>发布后从钱包余额托管，确认送达后转给接单人。当前余额 ¥{{ balance.toFixed(2) }}。</small></label>
         <label v-if="section === 'lost'" class="field"><span class="field-label">发布类型</span><select v-model="draft.kind" class="input"><option>拾物</option><option>失物</option></select></label>
       </div>
       <template v-if="section === 'errands'">
